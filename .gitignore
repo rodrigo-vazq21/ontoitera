@@ -1,0 +1,36 @@
+# entorno virtual
+venv/
+.venv/
+
+# python
+__pycache__/
+*.pyc
+
+# django
+*.log
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+
+# .env variables de entorno
+.env
+.env.production
+
+# base de datos
+db.sqlite3
+
+# owl_files
+owl_files/
+
+# maven target
+target/
+
+#owl_pruebas
+owl_pruebas/
+# archivos estaticos recolectados (collectstatic)
+staticfiles/
+
+# archivos cargados por usuarios
+media/

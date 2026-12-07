@@ -1,0 +1,169 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+		 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<groupId>com.prgrado</groupId>
+	<artifactId>java-gateway</artifactId>
+	<version>1.0-SNAPSHOT</version>
+	<name>java-gateway</name>
+
+	<properties>
+		<maven.compiler.release>21</maven.compiler.release>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<owlapi.version>5.1.20</owlapi.version>
+		<hermit.version>1.4.5.519</hermit.version>
+		<elk.version>0.6.0</elk.version>
+		<py4j.version>0.10.9.7</py4j.version>
+		<jackson.version>2.17.2</jackson.version>
+		<slf4j.version>1.7.36</slf4j.version>
+		<junit.version>5.10.2</junit.version>
+	</properties>
+
+	<!--
+		El BOM de Jackson alinea core, annotations y databind en una sola version.
+		Sin el, Maven mezcla: owlapi arrastra core 2.9.10 de forma transitiva y la
+		regla de "la mas cercana gana" lo deja ahi, mientras que databind declarado
+		aca sube a 2.17.2. Esa combinacion compila y falla en runtime.
+	-->
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>${jackson.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+	<dependencies>
+		<dependency>
+			<groupId>net.sourceforge.owlapi</groupId>
+			<artifactId>owlapi-distribution</artifactId>
+			<version>${owlapi.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>net.sourceforge.owlapi</groupId>
+			<artifactId>org.semanticweb.hermit</artifactId>
+			<version>${hermit.version}</version>
+		</dependency>
+		<!--
+			Segundo razonador del selector (ver ReasonerType.java): se carga solo
+			al activarlo. Licencia Apache 2 (HermiT es LGPL).
+
+			ELK 0.6.0 esta compilado contra OWL API 5.1.20, la misma version que
+			usa este proyecto: revisar ambos si cambia `owlapi.version`.
+		-->
+		<dependency>
+			<groupId>io.github.liveontologies</groupId>
+			<artifactId>elk-owlapi</artifactId>
+			<version>${elk.version}</version>
+		</dependency>
+		<!--
+			JAXB, que el JDK no incluye. Lo necesita rdf4j 2.x, que llega con la
+			OWL API (sus parsers Rio: TriG, N-Quads, JSON-LD...): usa
+			`HexBinaryAdapter` para armar los ids de los nodos en blanco. Sin esta
+			dependencia compila y arranca igual, y cualquier lectura que llegue a
+			un parser Rio cae con NoClassDefFoundError. La OWL API prueba esos
+			parsers al reconocer el formato de un archivo que sus parsers propios
+			no pudieron leer.
+		-->
+		<dependency>
+			<groupId>javax.xml.bind</groupId>
+			<artifactId>jaxb-api</artifactId>
+			<version>2.3.1</version>
+		</dependency>
+		<dependency>
+			<groupId>net.sf.py4j</groupId>
+			<artifactId>py4j</artifactId>
+			<version>${py4j.version}</version>
+		</dependency>
+		<!--
+			Serializacion JSON del lado de Java. El motivo es de transporte, no de
+			gusto: py4j resuelve las colecciones elemento por elemento, asi que
+			devolver un String ya serializado convierte cientos de miles de viajes
+			de red en uno solo.
+		-->
+		<dependency>
+			<groupId>com.fasterxml.jackson.core</groupId>
+			<artifactId>jackson-databind</artifactId>
+			<version>${jackson.version}</version>
+		</dependency>
+		<!--
+			slf4j-api se fija a la misma version que slf4j-simple. ELK se compila
+			contra slf4j 2.x: sin esta linea Maven puede quedarse con esa API, que
+			busca su backend por otro mecanismo (ServiceLoader) que el de
+			slf4j-simple 1.7, y todos los logs pasarian a descartarse sin avisar.
+		-->
+		<dependency>
+			<groupId>org.slf4j</groupId>
+			<artifactId>slf4j-api</artifactId>
+			<version>${slf4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.slf4j</groupId>
+			<artifactId>slf4j-simple</artifactId>
+			<version>${slf4j.version}</version>
+		</dependency>
+		<!--
+			Los tests cubren lo que del lado de Django no se puede: alli el gateway
+			esta mockeado, asi que la suite de Python pasa igual aunque esta clase
+			este rota. Aca se instancia ProjectOntology directo, sin py4j ni proceso
+			levantado, y por eso corren en `mvnw test` como parte del build normal.
+		-->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<version>${junit.version}</version>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<version>3.11.0</version>
+				<configuration>
+					<release>${maven.compiler.release}</release>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<version>3.2.5</version>
+			</plugin>
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<version>3.1.0</version>
+				<configuration>
+					<!--
+						Se arranca con `exec:java` y no con `exec:exec`.
+
+						`exec:exec` forkea una JVM aparte, y ahi esta el problema: es un
+						proceso del que nadie se hace cargo. En Windows la muerte de un
+						proceso no se propaga a sus hijos, asi que al cerrar la consola
+						quedaba el gateway vivo escuchando en el puerto, y la sesion
+						siguiente fallaba con "Method ... does not exist" contra las
+						clases viejas.
+
+						`exec:java` corre el gateway dentro de la JVM de Maven: un proceso
+						menos y ninguno huerfano. El heap se fija con MAVEN_OPTS desde
+						`start-all.bat`, que configura esa misma JVM (ver ahi el detalle de
+						cada flag).
+
+						cleanupDaemonThreads en false: `main` retorna apenas arranca el
+						servidor py4j, y con el valor por defecto el plugin se lleva por
+						delante los hilos que quedan corriendo.
+					-->
+					<mainClass>com.prgrado.gateway.OWLGateway</mainClass>
+					<cleanupDaemonThreads>false</cleanupDaemonThreads>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>
