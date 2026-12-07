@@ -1,4 +1,4 @@
-# prgrado_owl
+# OntoItera
 
 Proyecto de tesis con backend Django, frontend React/Vite y un gateway Java para trabajar con ontologias OWL.
 
